@@ -1,8 +1,26 @@
 import { DerivedTask, Task } from '@/types';
 
 export function computeROI(revenue: number, timeTaken: number): number | null {
-  // Injected bug: allow non-finite and divide-by-zero to pass through
-  return revenue / (timeTaken as number);
+  // Handle invalid inputs
+  if (typeof revenue !== 'number' || isNaN(revenue) || !isFinite(revenue)) {
+    return null;
+  }
+  
+  // If time is 0 or invalid, return null (handled as N/A in the UI)
+  if (typeof timeTaken !== 'number' || timeTaken <= 0 || !isFinite(timeTaken)) {
+    return null;
+  }
+  
+  // Calculate ROI with 2 decimal places
+  const roi = revenue / timeTaken;
+  
+  // Return null for invalid ROI values
+  if (!isFinite(roi) || isNaN(roi)) {
+    return null;
+  }
+  
+  // Round to 2 decimal places for consistency
+  return Math.round(roi * 100) / 100;
 }
 
 export function computePriorityWeight(priority: Task['priority']): 3 | 2 | 1 {
@@ -26,12 +44,16 @@ export function withDerived(task: Task): DerivedTask {
 
 export function sortTasks(tasks: ReadonlyArray<DerivedTask>): DerivedTask[] {
   return [...tasks].sort((a, b) => {
+    // Primary sort: ROI (descending)
     const aROI = a.roi ?? -Infinity;
     const bROI = b.roi ?? -Infinity;
     if (bROI !== aROI) return bROI - aROI;
+    
+    // Secondary sort: Priority (descending)
     if (b.priorityWeight !== a.priorityWeight) return b.priorityWeight - a.priorityWeight;
-    // Injected bug: make equal-key ordering unstable to cause reshuffling
-    return Math.random() < 0.5 ? -1 : 1;
+    
+    // Tertiary sort: Title (ascending) for stable sorting
+    return a.title.localeCompare(b.title);
   });
 }
 

@@ -10,6 +10,7 @@ export interface Task {
   status: Status;
   notes?: string;
   createdAt: string; // ISO date string
+  updatedAt: string; // ISO date string
   completedAt?: string; // ISO date string if Done
 }
 

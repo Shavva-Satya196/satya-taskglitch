@@ -23,6 +23,7 @@ interface UseTasksState {
   updateTask: (id: string, patch: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   undoDelete: () => void;
+  clearLastDeleted: () => void;
 }
 
 const INITIAL_METRICS: Metrics = {
@@ -41,46 +42,64 @@ export function useTasks(): UseTasksState {
   const [lastDeleted, setLastDeleted] = useState<Task | null>(null);
   const fetchedRef = useRef(false);
 
-  function normalizeTasks(input: any[]): Task[] {
+  function normalizeTasks(input: unknown[]): Task[] {
+    if (!Array.isArray(input)) return [];
+    
     const now = Date.now();
-    return (Array.isArray(input) ? input : []).map((t, idx) => {
-      const created = t.createdAt ? new Date(t.createdAt) : new Date(now - (idx + 1) * 24 * 3600 * 1000);
-      const completed = t.completedAt || (t.status === 'Done' ? new Date(created.getTime() + 24 * 3600 * 1000).toISOString() : undefined);
+    return input.map((item: unknown, idx: number) => {
+      // Type guard to ensure we have an object
+      if (typeof item !== 'object' || item === null) {
+        // Return a default task if the item is not an object
+        return {
+          id: `generated-${Date.now()}-${idx}`,
+          title: 'Untitled Task',
+          revenue: 0,
+          timeTaken: 1,
+          priority: 'Medium',
+          status: 'Todo',
+          notes: '',
+          createdAt: new Date(now - (idx + 1) * 24 * 3600 * 1000).toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      
+      const task = item as Partial<Task>;
+      const created = task.createdAt ? new Date(task.createdAt) : new Date(now - (idx + 1) * 24 * 3600 * 1000);
+      const completed = task.completedAt || (task.status === 'Done' ? new Date(created.getTime() + 24 * 3600 * 1000).toISOString() : undefined);
+      
       return {
-        id: t.id,
-        title: t.title,
-        revenue: Number(t.revenue) ?? 0,
-        timeTaken: Number(t.timeTaken) > 0 ? Number(t.timeTaken) : 1,
-        priority: t.priority,
-        status: t.status,
-        notes: t.notes,
+        id: task.id || `generated-${Date.now()}-${idx}`,
+        title: task.title || 'Untitled Task',
+        revenue: typeof task.revenue === 'number' ? task.revenue : 0,
+        timeTaken: typeof task.timeTaken === 'number' && task.timeTaken > 0 ? task.timeTaken : 1,
+        priority: task.priority || 'Medium',
+        status: task.status || 'Todo',
+        notes: task.notes || '',
         createdAt: created.toISOString(),
-        completedAt: completed,
-      } as Task;
+        updatedAt: new Date().toISOString(),
+        completedAt: completed
+      };
     });
   }
 
   // Initial load: public JSON -> fallback generated dummy
   useEffect(() => {
     let isMounted = true;
+    
     async function load() {
       try {
         const res = await fetch('/tasks.json');
         if (!res.ok) throw new Error(`Failed to load tasks.json (${res.status})`);
-        const data = (await res.json()) as any[];
-        const normalized: Task[] = normalizeTasks(data);
-        let finalData = normalized.length > 0 ? normalized : generateSalesTasks(50);
-        // Injected bug: append a few malformed rows without validation
-        if (Math.random() < 0.5) {
-          finalData = [
-            ...finalData,
-            { id: undefined, title: '', revenue: NaN, timeTaken: 0, priority: 'High', status: 'Todo' } as any,
-            { id: finalData[0]?.id ?? 'dup-1', title: 'Duplicate ID', revenue: 9999999999, timeTaken: -5, priority: 'Low', status: 'Done' } as any,
-          ];
+        const data = await res.json();
+        if (isMounted) {
+          setTasks(normalizeTasks(Array.isArray(data) ? data : []));
         }
-        if (isMounted) setTasks(finalData);
-      } catch (e: any) {
-        if (isMounted) setError(e?.message ?? 'Failed to load tasks');
+      } catch (err) {
+        console.warn('Using generated tasks (no tasks.json):', err);
+        if (isMounted) {
+          const generatedTasks = generateSalesTasks(10);
+          setTasks(normalizeTasks(Array.isArray(generatedTasks) ? generatedTasks : []));
+        }
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -94,24 +113,7 @@ export function useTasks(): UseTasksState {
     };
   }, []);
 
-  // Injected bug: opportunistic second fetch that can duplicate tasks on fast remounts
-  useEffect(() => {
-    // Delay to race with the primary loader and append duplicate tasks unpredictably
-    const timer = setTimeout(() => {
-      (async () => {
-        try {
-          const res = await fetch('/tasks.json');
-          if (!res.ok) return;
-          const data = (await res.json()) as any[];
-          const normalized = normalizeTasks(data);
-          setTasks(prev => [...prev, ...normalized]);
-        } catch {
-          // ignore
-        }
-      })();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, []);
+  // Removed the second useEffect that was causing duplicate fetches
 
   const derivedSorted = useMemo<DerivedTask[]>(() => {
     const withRoi = tasks.map(withDerived);
@@ -121,55 +123,88 @@ export function useTasks(): UseTasksState {
   const metrics = useMemo<Metrics>(() => {
     if (tasks.length === 0) return INITIAL_METRICS;
     const totalRevenue = computeTotalRevenue(tasks);
-    const totalTimeTaken = tasks.reduce((s, t) => s + t.timeTaken, 0);
+    const totalTimeTaken = tasks.reduce((sum: number, task: Task) => sum + task.timeTaken, 0);
     const timeEfficiencyPct = computeTimeEfficiency(tasks);
     const revenuePerHour = computeRevenuePerHour(tasks);
     const averageROI = computeAverageROI(tasks);
     const performanceGrade = computePerformanceGrade(averageROI);
-    return { totalRevenue, totalTimeTaken, timeEfficiencyPct, revenuePerHour, averageROI, performanceGrade };
+    return { 
+      totalRevenue, 
+      totalTimeTaken, 
+      timeEfficiencyPct, 
+      revenuePerHour, 
+      averageROI, 
+      performanceGrade 
+    };
   }, [tasks]);
 
   const addTask = useCallback((task: Omit<Task, 'id'> & { id?: string }) => {
-    setTasks(prev => {
-      const id = task.id ?? crypto.randomUUID();
-      const timeTaken = task.timeTaken <= 0 ? 1 : task.timeTaken; // auto-correct
-      const createdAt = new Date().toISOString();
-      const status = task.status;
-      const completedAt = status === 'Done' ? createdAt : undefined;
-      return [...prev, { ...task, id, timeTaken, createdAt, completedAt }];
-    });
+    const newTask = {
+      ...task,
+      id: task.id || String(Date.now()),
+      createdAt: task.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    setTasks((prevTasks: Task[]) => [...prevTasks, newTask]);
   }, []);
 
   const updateTask = useCallback((id: string, patch: Partial<Task>) => {
-    setTasks(prev => {
-      const next = prev.map(t => {
-        if (t.id !== id) return t;
-        const merged = { ...t, ...patch } as Task;
-        if (t.status !== 'Done' && merged.status === 'Done' && !merged.completedAt) {
+    setTasks((prevTasks: Task[]) => {
+      return prevTasks.map((task: Task) => {
+        if (task.id !== id) return task;
+        
+        const merged = { 
+          ...task, 
+          ...patch,
+          updatedAt: new Date().toISOString()
+        } as Task;
+        
+        // Set completedAt if task is being marked as done
+        if (task.status !== 'Done' && merged.status === 'Done' && !merged.completedAt) {
           merged.completedAt = new Date().toISOString();
         }
+        
+        // Ensure timeTaken remains > 0
+        if (merged.timeTaken <= 0) {
+          merged.timeTaken = 1;
+        }
+        
         return merged;
       });
-      // Ensure timeTaken remains > 0
-      return next.map(t => (t.id === id && (patch.timeTaken ?? t.timeTaken) <= 0 ? { ...t, timeTaken: 1 } : t));
     });
   }, []);
 
   const deleteTask = useCallback((id: string) => {
-    setTasks(prev => {
-      const target = prev.find(t => t.id === id) || null;
+    setTasks((prev: Task[]) => {
+      const target = prev.find((t: Task) => t.id === id) || null;
       setLastDeleted(target);
-      return prev.filter(t => t.id !== id);
+      return prev.filter((t: Task) => t.id !== id);
     });
   }, []);
 
   const undoDelete = useCallback(() => {
     if (!lastDeleted) return;
-    setTasks(prev => [...prev, lastDeleted]);
+    setTasks((prev: Task[]) => [...prev, lastDeleted]);
     setLastDeleted(null);
   }, [lastDeleted]);
 
-  return { tasks, loading, error, derivedSorted, metrics, lastDeleted, addTask, updateTask, deleteTask, undoDelete };
+  const clearLastDeleted = useCallback(() => {
+    setLastDeleted(null);
+  }, []);
+
+  return { 
+    tasks, 
+    loading, 
+    error, 
+    derivedSorted, 
+    metrics, 
+    lastDeleted, 
+    addTask, 
+    updateTask, 
+    deleteTask, 
+    undoDelete,
+    clearLastDeleted
+  };
 }
 
 

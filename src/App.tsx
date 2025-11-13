@@ -1,4 +1,6 @@
 import { Alert, Avatar, Box, Button, CircularProgress, Container, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
+import { SelectChangeEvent } from '@mui/material/Select';
+import { DerivedTask } from '@/types';
 import MetricsBar from '@/components/MetricsBar';
 import TaskTable from '@/components/TaskTable';
 import UndoSnackbar from '@/components/UndoSnackbar';
@@ -19,8 +21,29 @@ import {
 } from '@/utils/logic';
 
 function AppContent() {
-  const { loading, error, metrics, derivedSorted, addTask, updateTask, deleteTask, undoDelete, lastDeleted } = useTasksContext();
-  const handleCloseUndo = () => {};
+  const { 
+    loading, 
+    error, 
+    metrics, 
+    derivedSorted, 
+    addTask, 
+    updateTask, 
+    deleteTask, 
+    undoDelete, 
+    clearLastDeleted, 
+    lastDeleted 
+  } = useTasksContext();
+  
+  const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => setQ(e.target.value);
+  const handleStatusChange = (e: SelectChangeEvent<string>) => setFStatus(e.target.value as Task['status'] | 'All');
+  const handlePriorityChange = (e: SelectChangeEvent<string>) => setFPriority(e.target.value as Task['priority'] | 'All');
+  const handleCloseUndo = () => clearLastDeleted();
+  const handleClearFilters = () => {
+    setQ('');
+    setFStatus('All');
+    setFPriority('All');
+  };
+
   const [q, setQ] = useState('');
   const [fStatus, setFStatus] = useState<string>('All');
   const [fPriority, setFPriority] = useState<string>('All');
@@ -34,7 +57,7 @@ function AppContent() {
   }), []);
 
   const filtered = useMemo(() => {
-    return derivedSorted.filter(t => {
+    return derivedSorted.filter((t: DerivedTask) => {
       if (q && !t.title.toLowerCase().includes(q.toLowerCase())) return false;
       if (fStatus !== 'All' && t.status !== fStatus) return false;
       if (fPriority !== 'All' && t.priority !== fPriority) return false;
@@ -44,19 +67,21 @@ function AppContent() {
 
   const handleAdd = useCallback((payload: Omit<Task, 'id'>) => {
     addTask(payload);
-    setActivity(prev => [createActivity('add', `Added: ${payload.title}`), ...prev].slice(0, 50));
+    setActivity((prev: ActivityItem[]) => [createActivity('add', `Added: ${payload.title}`), ...prev].slice(0, 50));
   }, [addTask, createActivity]);
+
   const handleUpdate = useCallback((id: string, patch: Partial<Task>) => {
     updateTask(id, patch);
-    setActivity(prev => [createActivity('update', `Updated: ${Object.keys(patch).join(', ')}`), ...prev].slice(0, 50));
+    setActivity((prev: ActivityItem[]) => [createActivity('update', `Updated: ${Object.keys(patch).join(', ')}`), ...prev].slice(0, 50));
   }, [updateTask, createActivity]);
+
   const handleDelete = useCallback((id: string) => {
     deleteTask(id);
-    setActivity(prev => [createActivity('delete', `Deleted task ${id}`), ...prev].slice(0, 50));
+    setActivity((prev: ActivityItem[]) => [createActivity('delete', `Deleted task ${id}`), ...prev].slice(0, 50));
   }, [deleteTask, createActivity]);
   const handleUndo = useCallback(() => {
     undoDelete();
-    setActivity(prev => [createActivity('undo', 'Undo delete'), ...prev].slice(0, 50));
+    setActivity((prev: ActivityItem[]) => [createActivity('undo', 'Undo delete'), ...prev].slice(0, 50));
   }, [undoDelete, createActivity]);
   return (
     <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default' }}>
